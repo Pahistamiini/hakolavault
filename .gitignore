@@ -1,0 +1,20 @@
+# Hakola Vault -holvitiedostot, varmuuskopiot ja väliaikaistiedostot
+hakola_vault.local.dat
+hakola_vault.local.dat.tmp
+hakola_vault*.dat
+vault.dat
+vault.dat.tmp
+*.dat
+
+# Selkokieliset CSV-tiedostot
+*.csv
+
+# Python- ja käännösroskat
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+*.spec
