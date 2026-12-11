@@ -1,5 +1,6 @@
 import base64
 import csv
+import ctypes
 import json
 import os
 import secrets
@@ -14,6 +15,7 @@ import customtkinter as ctk
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from PIL import Image, ImageTk
 
 APP_TITLE = "Hakola Vault v0.5.0"
 PBKDF2_ITERATIONS = 480_000
@@ -24,6 +26,11 @@ def get_base_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_resource_path(filename: str) -> str:
+    base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_path, filename)
 
 
 VAULT_FILE = os.path.join(get_base_dir(), "hakola_vault.local.dat")
@@ -306,6 +313,12 @@ class ChangePasswordDialog(ctk.CTkToplevel):
 class HakolaVaultApp(ctk.CTk):
     def __init__(self):
         super().__init__()
+        if sys.platform == "win32":
+            try:
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Hakola.HakolaVault.0.5.0")
+            except Exception:
+                pass
+
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
@@ -320,6 +333,9 @@ class HakolaVaultApp(ctk.CTk):
         self.reveal_passwords = False
         self.sort_col: str = "service"
         self.sort_desc: bool = False
+        self._icon_photo: ImageTk.PhotoImage | None = None
+        self._hicon_big = None
+        self._hicon_small = None
 
         self.lock_frame = ctk.CTkFrame(self)
         self.vault_frame = ctk.CTkFrame(self)
@@ -328,6 +344,57 @@ class HakolaVaultApp(ctk.CTk):
         self._build_lock_ui()
         self._build_vault_ui()
         self._show_lock_screen()
+
+        self._apply_app_icon()
+        self.after(200, self._apply_app_icon)
+        self.after(800, self._apply_app_icon)
+
+    def _apply_app_icon(self):
+        icon_path = get_resource_path("vault.ico")
+        if not os.path.exists(icon_path):
+            return
+
+        self.update_idletasks()
+
+        try:
+            self.iconbitmap(default=icon_path)
+        except Exception:
+            pass
+        try:
+            self.wm_iconbitmap(icon_path)
+        except Exception:
+            pass
+        try:
+            img = Image.open(icon_path).resize((32, 32), Image.Resampling.LANCZOS)
+            photo = ImageTk.PhotoImage(img)
+            self._icon_photo = photo
+            self.wm_iconphoto(True, photo)
+        except Exception:
+            pass
+
+        if sys.platform == "win32":
+            try:
+                hwnd = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
+                WM_SETICON = 0x0080
+                ICON_SMALL = 0
+                ICON_BIG = 1
+                IMAGE_ICON = 1
+                LR_LOADFROMFILE = 0x0010
+
+                hicon_big = ctypes.windll.user32.LoadImageW(
+                    None, icon_path, IMAGE_ICON, 32, 32, LR_LOADFROMFILE
+                )
+                hicon_small = ctypes.windll.user32.LoadImageW(
+                    None, icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE
+                )
+                if hicon_big:
+                    self._hicon_big = hicon_big
+                    ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+                if hicon_small:
+                    self._hicon_small = hicon_small
+                    ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+            except Exception:
+                pass
 
     def _setup_table_style(self):
         style = ttk.Style(self)
