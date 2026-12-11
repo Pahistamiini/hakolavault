@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-APP_TITLE = "Hakola Vault v0.1"
+APP_TITLE = "Hakola Vault v0.5.0"
 PBKDF2_ITERATIONS = 480_000
 SALT_SIZE = 16
 
@@ -363,7 +363,7 @@ class HakolaVaultApp(ctk.CTk):
         box = ctk.CTkFrame(self.lock_frame, width=420)
         box.place(relx=0.5, rely=0.5, anchor="center")
 
-        self.lock_title = ctk.CTkLabel(box, text="Hakola Vault", font=ctk.CTkFont(size=24, weight="bold"))
+        self.lock_title = ctk.CTkLabel(box, text=APP_TITLE, font=ctk.CTkFont(size=24, weight="bold"))
         self.lock_title.pack(padx=30, pady=(28, 6))
 
         self.lock_desc = ctk.CTkLabel(box, text="", wraplength=350, text_color="gray75")
@@ -718,7 +718,7 @@ class HakolaVaultApp(ctk.CTk):
         self.entries.extend(imported)
         self._save_vault()
         self._refresh_list()
-        self.footer_lbl.configure(text=f"Tuotiin {len(imported)} merkintää CSV-tiedostosta.")
+        self.footer_lbl.configure(text=f"Tuotu {len(imported)} merkintää CSV-tiedostosta.")
         messagebox.showinfo(
             "Tuonti valmis",
             f"Tuotiin {len(imported)} merkintää holviin.\n\nMuista poistaa selkokielinen CSV-tiedosto levyltä tuonnin jälkeen.",
