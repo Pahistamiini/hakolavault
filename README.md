@@ -1,4 +1,4 @@
-# Hakola Vault
+# Hakola Vault v0.5.0
 
 Paikallinen, salattu salasanaholvi työpöydälle (`Python` + `CustomTkinter` + `ttk.Treeview`).
 
