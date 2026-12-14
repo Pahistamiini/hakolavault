@@ -5,6 +5,7 @@ hakola_vault*.dat
 vault.dat
 vault.dat.tmp
 *.dat
+tee_kuvake.py
 
 # Selkokieliset CSV-tiedostot
 *.csv
