@@ -190,6 +190,24 @@ def parse_csv_entries(csv_path: str) -> list[dict]:
     return imported
 
 
+def export_csv_entries(csv_path: str, entries: list[dict]) -> int:
+    fieldnames = ["service", "username", "password", "notes", "updated"]
+    count = 0
+    with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for item in entries:
+            writer.writerow({
+                "service": item.get("service", ""),
+                "username": item.get("username", ""),
+                "password": item.get("password", ""),
+                "notes": item.get("notes", ""),
+                "updated": item.get("updated", ""),
+            })
+            count += 1
+    return count
+
+
 class EntryDialog(ctk.CTkToplevel):
     def __init__(self, parent, title: str, initial: dict | None = None):
         super().__init__(parent)
@@ -331,11 +349,14 @@ class HakolaVaultApp(ctk.CTk):
         self.entries: list[dict] = []
         self.selected_indices: list[int] = []
         self.reveal_passwords = False
+        self.dirty = False
         self.sort_col: str = "service"
         self.sort_desc: bool = False
         self._icon_photo: ImageTk.PhotoImage | None = None
         self._hicon_big = None
         self._hicon_small = None
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close_requested)
 
         self.lock_frame = ctk.CTkFrame(self)
         self.vault_frame = ctk.CTkFrame(self)
@@ -348,6 +369,25 @@ class HakolaVaultApp(ctk.CTk):
         self._apply_app_icon()
         self.after(200, self._apply_app_icon)
         self.after(800, self._apply_app_icon)
+        if sys.platform == "win32":
+            self.after(50, lambda: self.state("zoomed"))
+
+    def _mark_dirty(self, value: bool = True):
+        self.dirty = value
+        self.title(f"{APP_TITLE} *" if self.dirty else APP_TITLE)
+
+    def _on_close_requested(self):
+        if self.master_password and self.dirty:
+            choice = messagebox.askyesnocancel(
+                "Tallentamattomia muutoksia",
+                "Holvissa on tallentamattomia muutoksia.\nHaluatko tallentaa ne ennen sulkemista?",
+                parent=self,
+            )
+            if choice is None:
+                return
+            if choice is True and not self._save_vault():
+                return
+        self.destroy()
 
     def _apply_app_icon(self):
         icon_path = get_resource_path("vault.ico")
@@ -481,6 +521,7 @@ class HakolaVaultApp(ctk.CTk):
         ctk.CTkButton(action_bar, text="Kopioi salasana", width=125, command=self._copy_password).pack(side="left", padx=(0, 14))
 
         ctk.CTkButton(action_bar, text="Varmuuskopioi", width=115, fg_color="gray35", hover_color="gray25", command=self._backup_vault).pack(side="right")
+        ctk.CTkButton(action_bar, text="Vie CSV", width=95, fg_color="#2b4c7e", hover_color="#1f385e", command=self._export_csv).pack(side="right", padx=(0, 8))
         ctk.CTkButton(action_bar, text="Tuo CSV", width=95, fg_color="#2b4c7e", hover_color="#1f385e", command=self._import_csv).pack(side="right", padx=(0, 8))
 
         table_frame = ctk.CTkFrame(self.vault_frame)
@@ -565,7 +606,8 @@ class HakolaVaultApp(ctk.CTk):
             self.master_password = pw1
             self.entries = []
             self.salt = os.urandom(SALT_SIZE)
-            self._save_vault()
+            if not self._save_vault():
+                return
             self._open_vault_ui()
         else:
             if not pw1:
@@ -589,24 +631,49 @@ class HakolaVaultApp(ctk.CTk):
         self.vault_frame.pack(fill="both", expand=True)
         self.reveal_passwords = False
         self.eye_btn.configure(text="Näytä salasanat")
+        self._mark_dirty(False)
         self.search_var.set("")
         self._refresh_list()
         self.search_entry.focus_set()
 
     def _lock_vault(self):
+        if self.master_password and self.dirty:
+            choice = messagebox.askyesnocancel(
+                "Tallentamattomia muutoksia",
+                "Holvissa on tallentamattomia muutoksia.\nHaluatko tallentaa ne ennen lukitsemista?",
+                parent=self,
+            )
+            if choice is None:
+                return
+            if choice is True and not self._save_vault():
+                return
         self.master_password = None
         self.entries = []
         self.selected_indices = []
+        self._mark_dirty(False)
         self._show_lock_screen()
 
-    def _save_vault(self):
+    def _save_vault(self) -> bool:
         if not self.master_password:
-            return
-        encrypted = encrypt_entries(self.entries, self.master_password, existing_salt=self.salt)
+            return False
         tmp_path = VAULT_FILE + ".tmp"
-        with open(tmp_path, "wb") as f:
-            f.write(encrypted)
-        os.replace(tmp_path, VAULT_FILE)
+        try:
+            encrypted = encrypt_entries(self.entries, self.master_password, existing_salt=self.salt)
+            with open(tmp_path, "wb") as f:
+                f.write(encrypted)
+            os.replace(tmp_path, VAULT_FILE)
+        except Exception as exc:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            self._mark_dirty(True)
+            messagebox.showerror("Tallennus epäonnistui", str(exc), parent=self)
+            return False
+
+        self._mark_dirty(False)
+        return True
 
     def _backup_vault(self):
         if not os.path.exists(VAULT_FILE):
@@ -641,7 +708,8 @@ class HakolaVaultApp(ctk.CTk):
         if dlg.new_password:
             self.master_password = dlg.new_password
             self.salt = os.urandom(SALT_SIZE)
-            self._save_vault()
+            if not self._save_vault():
+                return
             self.footer_lbl.configure(text="Pääsalasana vaihdettu ja holvi salattu uudelleen.")
             messagebox.showinfo("Salasana vaihdettu", "Pääsalasana on päivitetty ja holvi tallennettu.", parent=self)
 
@@ -722,6 +790,7 @@ class HakolaVaultApp(ctk.CTk):
         self.wait_window(dlg)
         if dlg.result:
             self.entries.append(dlg.result)
+            self._mark_dirty(True)
             self._save_vault()
             self._refresh_list()
 
@@ -734,6 +803,7 @@ class HakolaVaultApp(ctk.CTk):
         self.wait_window(dlg)
         if dlg.result:
             self.entries[target_idx] = dlg.result
+            self._mark_dirty(True)
             self._save_vault()
             self._refresh_list()
 
@@ -759,6 +829,7 @@ class HakolaVaultApp(ctk.CTk):
         if ok:
             for idx in sorted(indices_to_delete, reverse=True):
                 del self.entries[idx]
+            self._mark_dirty(True)
             self._save_vault()
             self._refresh_list()
             self.footer_lbl.configure(text=f"Poistettiin {len(indices_to_delete)} merkintää.")
@@ -783,12 +854,54 @@ class HakolaVaultApp(ctk.CTk):
             return
 
         self.entries.extend(imported)
+        self._mark_dirty(True)
         self._save_vault()
         self._refresh_list()
         self.footer_lbl.configure(text=f"Tuotu {len(imported)} merkintää CSV-tiedostosta.")
         messagebox.showinfo(
             "Tuonti valmis",
             f"Tuotiin {len(imported)} merkintää holviin.\n\nMuista poistaa selkokielinen CSV-tiedosto levyltä tuonnin jälkeen.",
+            parent=self,
+        )
+
+    def _export_csv(self):
+        if not self.master_password:
+            return
+        if not self.entries:
+            messagebox.showinfo("Ei vietäviä merkintöjä", "Holvissa ei ole merkintöjä vietäväksi.", parent=self)
+            return
+
+        warn_ok = messagebox.askyesno(
+            "Varoitus: selkokielinen vienti",
+            "CSV-tiedosto tallentaa merkinnät ja salasanat salaamattomina.\n"
+            "Poista viety CSV-tiedosto levyltä käytön jälkeen.\n\n"
+            "Jatketaanko CSV-tiedoston luontiin?",
+            parent=self,
+        )
+        if not warn_ok:
+            return
+
+        default_name = f"hakola_vault_export_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
+        file_path = filedialog.asksaveasfilename(
+            title="Tallenna CSV-tiedosto",
+            initialfile=default_name,
+            defaultextension=".csv",
+            filetypes=[("CSV-tiedostot", "*.csv"), ("Kaikki tiedostot", "*.*")],
+            parent=self,
+        )
+        if not file_path:
+            return
+
+        try:
+            exported_count = export_csv_entries(file_path, self.entries)
+        except Exception as exc:
+            messagebox.showerror("CSV-vienti epäonnistui", str(exc), parent=self)
+            return
+
+        self.footer_lbl.configure(text=f"Viety {exported_count} merkintää CSV-tiedostoon.")
+        messagebox.showinfo(
+            "Vienti valmis",
+            f"Viety {exported_count} merkintää tiedostoon:\n{file_path}\n\nMuista poistaa tiedosto levyltä, kun et enää tarvitse sitä.",
             parent=self,
         )
 
